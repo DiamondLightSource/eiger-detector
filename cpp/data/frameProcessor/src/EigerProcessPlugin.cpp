@@ -248,7 +248,6 @@ namespace FrameProcessor
     for (size_t data_idx = 0; data_idx < message->data.len; ++data_idx)
     {
       image_data = &message->data.ptr[data_idx];
-      frame->set_image_size(image_data->data.array.data.len);
       frame_meta_data.set_dataset_name(to_str);
       writer_.Uint(image_data->data.array.data.len);
       auto &wf = pmr_ctrl_blk->frames.emplace_back(frame, frame_meta_data,
