@@ -243,7 +243,10 @@ namespace FrameProcessor
     // WrappedFrame shared_ptr's
     auto pmr_ctrl_blk = boost::make_shared<MessagePmrControlBlock>(block_size, message->data.len);
     // Handle each channel by wrapping the original Frame
-    snprintf(to_str, sizeof(to_str), "data");
+    to_str[0] = 'd';
+    to_str[1] = 'a';
+    to_str[2] = 't';
+    to_str[3] = 'a';
     size_t id = 2;
     for (size_t data_idx = 0; data_idx < message->data.len; ++data_idx)
     {
