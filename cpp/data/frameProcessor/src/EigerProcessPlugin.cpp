@@ -173,7 +173,7 @@ namespace FrameProcessor
 
     // Parse out fields constant for all image channels from first channel
     const stream2_image_data *image_data = &message->data.ptr[0];
-    snprintf(to_str, sizeof(to_str), "%lu", message->image_id*0.001); // acquisition ID
+    snprintf(to_str, sizeof(to_str), "%lu", static_cast<unsigned long>(message->image_id >> 10)); // acquisition ID
     DataType data_type = get_stream2_data_type(image_data);
     auto [compression_type, compression_str] = get_stream2_compression(image_data);
     // Create a Frame and send it to the RawFileWriterPlugin
@@ -222,40 +222,44 @@ namespace FrameProcessor
     writer_.Uint64(image_data->data.dim[1]);
     writer_.EndArray();
     writer_.Key("compression");
-    writer_.String(compression_str);
+    writer_.String(compression_str.data());
     writer_.Key("size");
     writer_.StartArray();
     struct MessagePmrControlBlock
     {
       std::vector<std::byte> raw_buffer;
       std::pmr::monotonic_buffer_resource mem_pool;
-      MessagePmrControlBlock(size_t size)
-          : raw_buffer(size), mem_pool(raw_buffer.data(), raw_buffer.size()) {}
+      std::pmr::vector<WrappedFrame> frames;
+      MessagePmrControlBlock(size_t size, size_t n)
+          : raw_buffer(size), mem_pool(raw_buffer.data(), raw_buffer.size()), frames(&mem_pool)
+      {
+        // reserve up front: no reallocation, so pointers stay stable
+        frames.reserve(n);
+      }
     };
 
-    constexpr uint32_t control_block_sz = 32; // shared_ptr control block size is between 24-32 bytes max across all architectures
-    size_t block_size = (sizeof(WrappedFrame) + control_block_sz) * message->data.len;
+    size_t block_size = sizeof(WrappedFrame) * message->data.len;
     // needs boost's implementation as this will be used to alias the individual
     // WrappedFrame shared_ptr's
-    auto pmr_ctrl_blk = boost::make_shared<MessagePmrControlBlock>(block_size);
-    std::pmr::polymorphic_allocator<WrappedFrame> alloc(&pmr_ctrl_blk->mem_pool);
+    auto pmr_ctrl_blk = boost::make_shared<MessagePmrControlBlock>(block_size, message->data.len);
     // Handle each channel by wrapping the original Frame
-    snprintf(to_str, sizeof(to_str), "data");
-    size_t id = 1;
+    to_str[0] = 'd';
+    to_str[1] = 'a';
+    to_str[2] = 't';
+    to_str[3] = 'a';
+    size_t id = 2;
     for (size_t data_idx = 0; data_idx < message->data.len; ++data_idx)
     {
       image_data = &message->data.ptr[data_idx];
-      frame->set_image_size(image_data->data.array.data.len);
       frame_meta_data.set_dataset_name(to_str);
       writer_.Uint(image_data->data.array.data.len);
-      // allocate_shared() will reuse the buffer in the mem_pool so no new allocation is made from the global heap.
-      auto shared_fr = std::allocate_shared<WrappedFrame>(alloc, frame, frame_meta_data,
-                                                          image_data->data.array.data.ptr - reinterpret_cast<uint8_t *>(const_cast<void *>(zmq_message.data())));
+      auto &wf = pmr_ctrl_blk->frames.emplace_back(frame, frame_meta_data,
+                                        image_data->data.array.data.ptr - reinterpret_cast<uint8_t*>(const_cast<void *>(zmq_message.data())));
       // shared_ptr aliasing constructor - no new memory allocation from the global heap is made.
-      this->push(plugin_chain_index_, boost::shared_ptr<WrappedFrame>(pmr_ctrl_blk, shared_fr.get()));
+      this->push(plugin_chain_index_, boost::shared_ptr<WrappedFrame>(pmr_ctrl_blk, &wf));
       // Update name and size for this image channel
       // Dataset names are `data`, `data2`, `data3`, ...
-      snprintf(&to_str[4], sizeof(to_str), "%lu", id + 1);
+      snprintf(&to_str[4], 21, "%lu", id);
       ++id;
     }
     writer_.EndArray();

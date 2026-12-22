@@ -94,20 +94,22 @@ namespace FrameProcessor
      * @param[out] [CompressionType, const char*] a pair of the compression enum type along with a
      *                                            pointer to the given string or "unknown" string.
      */
-    static inline std::pair<CompressionType, const char *> get_stream2_compression(const struct stream2_image_data *image_data)
+    static inline std::pair<CompressionType, std::string_view> get_stream2_compression(const struct stream2_image_data *image_data)
     {
-      if (strcmp(image_data->data.array.data.compression.algorithm, "bslz4") == 0)
+      constexpr std::string_view bslz4{"bslz4", 5};
+      constexpr std::string_view lz4{"lz4", 3};
+      constexpr std::string_view unknown{"unknown", 7};
+
+      if (strcmp(image_data->data.array.data.compression.algorithm, bslz4.data()) == 0)
       {
-        return {CompressionType::bslz4, image_data->data.array.data.compression.algorithm};
+        return {CompressionType::bslz4, bslz4};
       }
-      else if (strcmp(image_data->data.array.data.compression.algorithm, "lz4") == 0)
+      else if (strcmp(image_data->data.array.data.compression.algorithm, lz4.data()) == 0)
       {
-        return {CompressionType::lz4, image_data->data.array.data.compression.algorithm};
+        return {CompressionType::lz4, lz4};
       }
-      else
-      {
-        return {CompressionType::no_compression, "unknown"};
-      }
+      
+      return {CompressionType::no_compression, unknown};
     }
     /** Parse the total size of the data in a stream2 image */
     uint32_t get_stream2_compressed_size(const struct stream2_image_data *image_data);
