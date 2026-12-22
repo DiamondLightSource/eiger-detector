@@ -222,7 +222,7 @@ namespace FrameProcessor
     writer_.Uint64(image_data->data.dim[1]);
     writer_.EndArray();
     writer_.Key("compression");
-    writer_.String(compression_str);
+    writer_.String(compression_str.data());
     writer_.Key("size");
     writer_.StartArray();
     struct MessagePmrControlBlock
