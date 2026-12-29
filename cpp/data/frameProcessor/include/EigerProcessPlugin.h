@@ -35,8 +35,7 @@ namespace FrameProcessor
    */
   class EigerProcessPlugin : public FrameProcessorPlugin
   {
-    constexpr static int BODY_CH_SIZE = 2048;
-    constexpr static int HEADER_CH_SIZE = 11;
+    constexpr static uint32_t BODY_CH_SIZE = 2048;
 
   public:
     EigerProcessPlugin();
@@ -73,12 +72,13 @@ namespace FrameProcessor
       stream2_typed_array_elem_size(&image_data->data.array, &elem_size);
       size = elem_size; // make a copy for logging
       elem_size = ((elem_size > 4) | (elem_size < 1)) ? 0 : elem_size;
-      std::array<DataType, 5> type_arr;
-      type_arr[0] = DataType::raw_unknown;
-      type_arr[1] = DataType::raw_8bit;
-      type_arr[2] = DataType::raw_16bit;
-      type_arr[3] = DataType::raw_unknown;
-      type_arr[4] = DataType::raw_32bit;
+      constexpr auto type_arr = []() { std::array<DataType, 5> arr{};
+                                        arr[0] = DataType::raw_unknown;
+                                        arr[1] = DataType::raw_8bit;
+                                        arr[2] = DataType::raw_16bit;
+                                        arr[3] = DataType::raw_unknown;
+                                        arr[4] = DataType::raw_32bit;
+                                        return arr;}();
 
       if ((elem_size == 0) | (elem_size == 3))
       {
