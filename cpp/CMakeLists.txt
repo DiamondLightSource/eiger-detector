@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.23)
 # Project name
 project(EigerDetector)
 set(SOURCE_DIR ${EigerDetector_SOURCE_DIR})
-set(CMAKE_CXX_FLAGS "-std=c++23")
+set(CMAKE_CXX_FLAGS "-std=c++23 -O2")
 set(CMAKE_CXX_STANDARD 23 CACHE STRING "The C++ standard to use")
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 

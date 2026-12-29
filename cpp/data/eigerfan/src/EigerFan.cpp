@@ -128,13 +128,6 @@ EigerFan::EigerFan(EigerFanConfig config_)
 }
 
 /**
- * Destructor
- */
-EigerFan::~EigerFan()
-{
-}
-
-/**
  * Main method to run the EigerFan
  *
  * Will loop until kill is requested
@@ -150,48 +143,46 @@ void EigerFan::run()
   LOG4CXX_INFO(log, std::string("Binding control address to ").append(controlAddress));
   controlSocket.bind(controlAddress.c_str());
   controlSocket.setsockopt(ZMQ_LINGER, &LINGER_TIMEOUT, sizeof(LINGER_TIMEOUT));
+  consumers.reserve(config.num_consumers);
+  num_frames_consumed.reserve(config.num_consumers);
 
   // Setup Fan Send Sockets
-  for (int i = 0; i < config.num_consumers; i++)
-  {
+  for (int i = 0; i < config.num_consumers; i++) {
     std::ostringstream fanAddress;
     int port = config.fan_channel_port_start + i;
     fanAddress << "tcp://*:" << port;
 
     LOG4CXX_INFO(log, std::string("Binding fan send address to ").append(fanAddress.str()));
 
-    boost::shared_ptr<zmq::socket_t> sendSocket(new zmq::socket_t(ctx_, ZMQ_PUSH));
-    sendSocket->setsockopt(ZMQ_SNDHWM, &SEND_HWM, sizeof(SEND_HWM));
-    sendSocket->bind(fanAddress.str().c_str());
-    sendSocket->setsockopt(ZMQ_LINGER, &LINGER_TIMEOUT, sizeof(LINGER_TIMEOUT));
-    EigerConsumer consumer;
-    consumer.connected = false;
-    consumer.sendSocket = sendSocket;
-    consumers.push_back(consumer);
+    zmq::socket_t sendSocket{ctx_, ZMQ_PUSH};
+    sendSocket.setsockopt(ZMQ_SNDHWM, &SEND_HWM, sizeof(SEND_HWM));
+    sendSocket.bind(fanAddress.str().c_str());
+    sendSocket.setsockopt(ZMQ_LINGER, &LINGER_TIMEOUT, sizeof(LINGER_TIMEOUT));
+    consumers.push_back(EigerConsumer{false, std::move(sendSocket)});
     num_frames_consumed.push_back(0);
   }
 
-  std::vector<boost::shared_ptr<zmq::socket_t>> monitorSockets;
-  for (int i = 0; i < config.num_consumers; i++)
-  {
+  std::vector<zmq::socket_t> monitorSockets;
+  monitorSockets.reserve(config.num_consumers);
+  for (int i = 0; i < config.num_consumers; i++) {
     std::ostringstream monitorAddress;
     int port = config.fan_channel_port_start + i;
     monitorAddress << "inproc://monitor-sender" << port;
 
     // Setup monitor for Fan Send Socket to listen to accepted and disconnected events
 
-    zmq::socket_t *socketToMonitor = consumers[i].sendSocket.get();
+    zmq::socket_t *socketToMonitor = &consumers[i].sendSocket;
 
-    int rc = zmq_socket_monitor(*socketToMonitor, monitorAddress.str().c_str(), ZMQ_EVENT_ACCEPTED | ZMQ_EVENT_DISCONNECTED);
+    int rc = zmq_socket_monitor(consumers[i].sendSocket, monitorAddress.str().c_str(), ZMQ_EVENT_ACCEPTED | ZMQ_EVENT_DISCONNECTED);
     if (rc < 0)
     {
       LOG4CXX_ERROR(log, "Error setting up monitor. 0MQ Error number: " << zmq_errno());
       return;
     }
-    boost::shared_ptr<zmq::socket_t> monitorSocket(new zmq::socket_t(ctx_, ZMQ_PAIR));
-    monitorSocket->connect(monitorAddress.str().c_str());
-    monitorSocket->setsockopt(ZMQ_LINGER, &LINGER_TIMEOUT, sizeof(LINGER_TIMEOUT));
-    monitorSockets.push_back(monitorSocket);
+    zmq::socket_t monitorSocket{ctx_, ZMQ_PAIR};
+    monitorSocket.connect(monitorAddress.str().c_str());
+    monitorSocket.setsockopt(ZMQ_LINGER, &LINGER_TIMEOUT, sizeof(LINGER_TIMEOUT));
+    monitorSockets.push_back(std::move(monitorSocket));
   }
 
   // Setup Forwarding Socket
@@ -207,8 +198,7 @@ void EigerFan::run()
   forwardMonitorAddress << "inproc://forward-monitor-sender";
 
   int rc = zmq_socket_monitor(forwardSocket, forwardMonitorAddress.str().c_str(), ZMQ_EVENT_ACCEPTED | ZMQ_EVENT_DISCONNECTED);
-  if (rc < 0)
-  {
+  if (rc < 0) {
     LOG4CXX_ERROR(log, "Error setting up forwarding monitor. 0MQ Error number: " << zmq_errno());
     return;
   }
@@ -220,34 +210,17 @@ void EigerFan::run()
   LOG4CXX_INFO(log, "Waiting for Consumers");
 
   //  Initialise pre-run poll set (num consumers + control socket + forward socket)
-  zmq::pollitem_t preRunPollItems[config.num_consumers + 1 + 1];
-  zmq_pollitem_t controlPollItem;
-  controlPollItem.socket = controlSocket;
-  controlPollItem.fd = 0;
-  controlPollItem.events = ZMQ_POLLIN;
-  controlPollItem.revents = 0;
-  preRunPollItems[0] = controlPollItem;
+  std::vector<zmq::pollitem_t> preRunPollItems;
+  preRunPollItems.reserve(config.num_consumers + 1 + 1);
+  preRunPollItems[0] = {.socket = controlSocket, .fd = 0, .events = ZMQ_POLLIN, .revents = 0};
 
-  for (int i = 0; i < config.num_consumers; i++)
-  {
-    zmq_pollitem_t monitorPollItem;
-    zmq::socket_t *monitorSocket = monitorSockets[i].get();
-    monitorPollItem.socket = *monitorSocket;
-    monitorPollItem.fd = 0;
-    monitorPollItem.events = ZMQ_POLLIN;
-    monitorPollItem.revents = 0;
-    preRunPollItems[i + 1] = monitorPollItem;
+  for (int i = 0; i < config.num_consumers; i++) {
+    preRunPollItems.push_back(zmq::pollitem_t{.socket = monitorSockets[i], .fd = 0, .events = ZMQ_POLLIN, .revents = 0});
   }
 
-  zmq_pollitem_t forwardMonitorPollItem;
-  forwardMonitorPollItem.socket = forwardMonitorSocket;
-  forwardMonitorPollItem.fd = 0;
-  forwardMonitorPollItem.events = ZMQ_POLLIN;
-  forwardMonitorPollItem.revents = 0;
-  preRunPollItems[config.num_consumers + 1] = forwardMonitorPollItem;
+  preRunPollItems.push_back(zmq::pollitem_t{.socket = forwardMonitorSocket, .fd = 0, .events = ZMQ_POLLIN, .revents = 0});
 
-  while (ExpectedConsumersConnected() != true && killRequested != true)
-  {
+  while (ExpectedConsumersConnected() != true && killRequested != true) {
     zmq::message_t pollMessage;
     zmq::poll(&preRunPollItems[0], config.num_consumers + 1 + 1, -1);
 
@@ -263,7 +236,7 @@ void EigerFan::run()
     {
       if (preRunPollItems[i + 1].revents & ZMQ_POLLIN)
       {
-        monitorSockets[i]->recv(&pollMessage);
+        monitorSockets[i].recv(&pollMessage);
         HandleMonitorMessage(pollMessage, monitorSockets[i], i);
       }
     }
@@ -275,23 +248,18 @@ void EigerFan::run()
     }
   }
 
-  if (killRequested)
-  {
+  if (killRequested) {
     LOG4CXX_INFO(log, "Kill was requested before all consumers had joined");
-    for (int i = 0; i < config.num_consumers; i++)
-    {
-      monitorSockets[i]->close();
-      consumers[i].sendSocket->close();
+    for (int i = 0; i < config.num_consumers; i++) {
+      monitorSockets[i].close();
+      consumers[i].sendSocket.close();
     }
     forwardSocket.close();
     controlSocket.close();
     return;
   }
 
-  std::ostringstream oss;
-  oss << "All " << GetNumberOfConnectedConsumers() << " expected consumers connected. Connecting to Eiger Stream";
-
-  LOG4CXX_INFO(log, oss.str());
+  LOG4CXX_INFO(log, "All " << GetNumberOfConnectedConsumers() << " expected consumers connected. Connecting to Eiger Stream");
 
   std::string streamConnectionAddress("tcp://");
   streamConnectionAddress.append(config.eiger_channel_address);
@@ -300,85 +268,61 @@ void EigerFan::run()
   LOG4CXX_INFO(log, std::string("Connecting to stream address at ").append(streamConnectionAddress));
 
   //  Initialise run poll set
-  zmq::pollitem_t runPollItems[config.num_consumers + 1 + 1]; // consumers + control + forward
-  zmq_pollitem_t controlRunPollItem;
-  controlRunPollItem.socket = controlSocket;
-  controlRunPollItem.fd = 0;
-  controlRunPollItem.events = ZMQ_POLLIN;
-  controlRunPollItem.revents = 0;
-  runPollItems[0] = controlRunPollItem;
+  std::vector<zmq::pollitem_t> runPollItems;
+  runPollItems.reserve(config.num_consumers + 1 + 1); // consumers + control + forward
+  runPollItems[0] = { .socket = controlSocket, .fd = 0, .events = ZMQ_POLLIN, .revents = 0 };
 
-  for (int i = 0; i < config.num_consumers; i++)
-  {
-    zmq_pollitem_t monitorPollItem;
-    zmq::socket_t *monitorSocket = monitorSockets[i].get();
-    monitorPollItem.socket = *monitorSocket;
-    monitorPollItem.fd = 0;
-    monitorPollItem.events = ZMQ_POLLIN;
-    monitorPollItem.revents = 0;
-    runPollItems[i + 1] = monitorPollItem;
+  for (int i = 0; i < config.num_consumers; i++) {
+    runPollItems.push_back(zmq::pollitem_t{ .socket = monitorSockets[i], .fd = 0, .events = ZMQ_POLLIN, .revents = 0});
   }
 
-  zmq_pollitem_t forwardinMonitorPollItem;
-  forwardinMonitorPollItem.socket = forwardMonitorSocket;
-  forwardinMonitorPollItem.fd = 0;
-  forwardinMonitorPollItem.events = ZMQ_POLLIN;
-  forwardinMonitorPollItem.revents = 0;
-  runPollItems[config.num_consumers + 1] = forwardinMonitorPollItem;
+  runPollItems.push_back(zmq::pollitem_t{ .socket = forwardMonitorSocket, .fd = 0, .events = ZMQ_POLLIN, .revents = 0});
 
   // Spawn rx thread
   LOG4CXX_INFO(log, "Spawning rx thread");
-  this->rx_thread_ = boost::shared_ptr<boost::thread>(
-      new boost::thread(boost::bind(&EigerFan::HandleRxSocket, this, streamConnectionAddress, config.num_zmq_context_threads)));
+  this->rx_thread_ = std::thread(
+      [this, &streamConnectionAddress]() {this->HandleRxSocket(streamConnectionAddress, config.num_zmq_context_threads);});
 
-  while (state != WAITING_STREAM)
-  {
+  while (state != WAITING_STREAM) {
     sleep(1);
   }
 
   //  Process tasks forever or until kill is requested
   LOG4CXX_INFO(log, "Processing control tasks");
-  while (killRequested != true)
-  {
+  while (killRequested != true) {
     zmq::message_t message;
     zmq::poll(&runPollItems[0], config.num_consumers + 1 + 1, -1); // Monitor per consumer + control + forward
 
     // Control socket events
-    if (runPollItems[0].revents & ZMQ_POLLIN)
-    {
+    if (runPollItems[0].revents & ZMQ_POLLIN) {
       zmq::message_t idMessage;
       controlSocket.recv(&idMessage);
       controlSocket.recv(&message);
       HandleControlMessage(message, idMessage);
-      if (killRequested)
-      {
+      if (killRequested) {
         break;
       }
     }
 
     // Monitor socket events
-    for (int i = 0; i < config.num_consumers; i++)
-    {
-      if (runPollItems[i + 1].revents & ZMQ_POLLIN)
-      {
-        monitorSockets[i]->recv(&message);
+    for (int i = 0; i < config.num_consumers; i++) {
+      if (runPollItems[i + 1].revents & ZMQ_POLLIN) {
+        monitorSockets[i].recv(&message);
         HandleMonitorMessage(message, monitorSockets[i], i);
       }
     }
 
     // Forwarding Monitor socket events
-    if (runPollItems[config.num_consumers + 1].revents & ZMQ_POLLIN)
-    {
+    if (runPollItems[config.num_consumers + 1].revents & ZMQ_POLLIN) {
       forwardMonitorSocket.recv(&message);
       HandleForwardMonitorMessage(message, forwardMonitorSocket);
     }
   }
 
   LOG4CXX_INFO(log, "Shutting down EigerFan sockets");
-  for (int i = 0; i < config.num_consumers; i++)
-  {
-    monitorSockets[i]->close();
-    consumers[i].sendSocket->close();
+  for (int i = 0; i < config.num_consumers; i++) {
+    monitorSockets[i].close();
+    consumers[i].sendSocket.close();
   }
 
   forwardSocket.close();
@@ -402,7 +346,6 @@ void EigerFan::HandleRxSocket(std::string &endpoint, int num_zmq_context_threads
 
   zmq::message_t message;
   zmq::pollitem_t pollItems[] = {{rx_socket, 0, ZMQ_POLLIN, 0}};
-  boost::shared_ptr<zmq::socket_t> socket_ptr(&rx_socket);
   while (!killRequested)
   {
     // Stream socket events
@@ -410,7 +353,7 @@ void EigerFan::HandleRxSocket(std::string &endpoint, int num_zmq_context_threads
     if (pollItems[0].revents & ZMQ_POLLIN)
     {
       rx_socket.recv(&message);
-      HandleStreamMessage(message, socket_ptr);
+      HandleStreamMessage(message, rx_socket);
     }
   }
 
@@ -492,7 +435,7 @@ void EigerFan::HandleEndMessage(struct stream2_end_msg *message)
  * \param[in] message The zeromq message to handle
  * \param[in] socket The socket that the message was received on
  */
-void EigerFan::HandleStreamMessage(zmq::message_t &zmessage, boost::shared_ptr<zmq::socket_t> socket)
+void EigerFan::HandleStreamMessage(zmq::message_t &zmessage, zmq::socket_t &socket)
 {
   struct stream2_msg *message;
   const uint8_t *cbor_buffer_ptr = (const uint8_t *)zmessage.data();
@@ -539,13 +482,13 @@ void EigerFan::HandleStreamMessage(zmq::message_t &zmessage, boost::shared_ptr<z
   }
 
   // Ensure there aren't any leftover messages on the socket
-  socket->getsockopt(ZMQ_RCVMORE, &more, &more_size);
+  socket.getsockopt(ZMQ_RCVMORE, &more, &more_size);
   while (more == MORE_MESSAGES)
   {
     zmq::message_t messagePartExtra;
-    socket->recv(&messagePartExtra);
+    socket.recv(&messagePartExtra);
     LOG4CXX_ERROR(log, "Unexpected unhandled message in stream");
-    socket->getsockopt(ZMQ_RCVMORE, &more, &more_size);
+    socket.getsockopt(ZMQ_RCVMORE, &more, &more_size);
   }
 }
 
@@ -558,7 +501,7 @@ void EigerFan::HandleStreamMessage(zmq::message_t &zmessage, boost::shared_ptr<z
  * \param[in] socket The socket that the message was received on
  * \param[in] rank The rank of the consumer connecting or disconnecting
  */
-void EigerFan::HandleMonitorMessage(zmq::message_t &message, boost::shared_ptr<zmq::socket_t> socket, int rank)
+void EigerFan::HandleMonitorMessage(zmq::message_t &message, zmq::socket_t& socket, int rank)
 {
   LOG4CXX_DEBUG(log, "Handling Monitor Message");
 
@@ -566,7 +509,7 @@ void EigerFan::HandleMonitorMessage(zmq::message_t &message, boost::shared_ptr<z
   uint16_t event = *(uint16_t *)(message.data());
 
   // Get the second message part which contains the endpoint
-  socket->getsockopt(ZMQ_RCVMORE, &more, &more_size);
+  socket.getsockopt(ZMQ_RCVMORE, &more, &more_size);
   if (more != MORE_MESSAGES)
   {
     LOG4CXX_ERROR(log, "Monitor Message only contained 1 part");
@@ -574,7 +517,7 @@ void EigerFan::HandleMonitorMessage(zmq::message_t &message, boost::shared_ptr<z
   else
   {
     zmq::message_t messagePart2;
-    socket->recv(&messagePart2);
+    socket.recv(&messagePart2);
   }
 
   if (event == ZMQ_EVENT_ACCEPTED)
@@ -610,13 +553,13 @@ void EigerFan::HandleMonitorMessage(zmq::message_t &message, boost::shared_ptr<z
   }
 
   // Handle any message parts at the end
-  socket->getsockopt(ZMQ_RCVMORE, &more, &more_size);
+  socket.getsockopt(ZMQ_RCVMORE, &more, &more_size);
   while (more == MORE_MESSAGES)
   {
     zmq::message_t messagePartExtra;
-    socket->recv(&messagePartExtra);
+    socket.recv(&messagePartExtra);
     LOG4CXX_ERROR(log, "Monitor contained more parts than expected");
-    socket->getsockopt(ZMQ_RCVMORE, &more, &more_size);
+    socket.getsockopt(ZMQ_RCVMORE, &more, &more_size);
   }
   LOG4CXX_DEBUG(log, "Finished Handling Monitor Message");
 }
@@ -912,13 +855,15 @@ void EigerFan::HandleControlMessage(zmq::message_t &message, zmq::message_t &idM
           LOG4CXX_INFO(log, "Offset changed to " << configuredOffset);
           replyString.assign(CONTROL_RESPONSE_OK.c_str());
         }
-        if (paramsValue.HasMember(CONTROL_ACQ_ID.c_str())) {
+        if (paramsValue.HasMember(CONTROL_ACQ_ID.c_str()))
+        {
           // Change the acquisition ID
           configuredAcquisitionID = paramsValue[CONTROL_ACQ_ID.c_str()].GetString();
           LOG4CXX_INFO(log, "Acquisition ID changed to " << configuredAcquisitionID);
           replyString.assign(CONTROL_RESPONSE_OK.c_str());
         }
-        if (paramsValue.HasMember(CONTROL_FWD_STREAM.c_str())) {
+        if (paramsValue.HasMember(CONTROL_FWD_STREAM.c_str()))
+        {
           // Change whether to forward the stream or not
           forwardStream = paramsValue[CONTROL_FWD_STREAM.c_str()].GetBool();
           LOG4CXX_INFO(log, "Forward stream changed to " << forwardStream);
@@ -1025,7 +970,7 @@ void EigerFan::SendMessageToAllConsumers(zmq::message_t &message, int flags)
     {
       zmq::message_t messageCopy;
       messageCopy.copy(&message);
-      if (consumers.at(i).sendSocket->send(messageCopy, flags) == false)
+      if (consumers.at(i).sendSocket.send(messageCopy, flags) == false)
       {
         LOG4CXX_ERROR(log, "Send socket returned false");
       }
@@ -1038,7 +983,7 @@ void EigerFan::SendMessageToAllConsumers(zmq::message_t &message, int flags)
   // Send the actual message for the last one
   if (consumers.at(numConsumersToSendTo - 1).connected > 0)
   {
-    if (consumers.at(numConsumersToSendTo - 1).sendSocket->send(message, flags) == false)
+    if (consumers.at(numConsumersToSendTo - 1).sendSocket.send(message, flags) == false)
     {
       LOG4CXX_ERROR(log, "Send socket returned false");
     }
@@ -1077,7 +1022,7 @@ void EigerFan::SendMessageToSingleConsumer(zmq::message_t &message, int flags)
   // Send the message to a consumer
   if (consumers.at(currentConsumerIndexToSendTo).connected > 0)
   {
-    if (consumers.at(currentConsumerIndexToSendTo).sendSocket->send(message, flags) == false)
+    if (consumers.at(currentConsumerIndexToSendTo).sendSocket.send(message, flags) == false)
     {
       LOG4CXX_ERROR(log, "Send socket returned false");
     }
