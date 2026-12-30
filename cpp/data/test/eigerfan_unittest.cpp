@@ -7,9 +7,9 @@
 
 #include <iostream>
 #include <string>
+#include <thread>
 #include <boost/test/unit_test.hpp>
 #include <boost/shared_ptr.hpp>
-#include <boost/thread.hpp>
 #include <log4cxx/logger.h>
 #include <log4cxx/consoleappender.h>
 #include <log4cxx/basicconfigurator.h>
@@ -69,7 +69,7 @@ void shutdownEigerFan() {
 BOOST_AUTO_TEST_CASE( EigerFanTestCheckKill )
 {
   EigerFan eigerFan;
-  boost::thread eigerfanThread(startEigerFan, boost::ref(eigerFan));
+  std::jthread eigerfanThread(startEigerFan, std::ref(eigerFan));
 
   zmq::context_t context (1);
   zmq::socket_t socket (context, ZMQ_DEALER);
@@ -89,14 +89,12 @@ BOOST_AUTO_TEST_CASE( EigerFanTestCheckKill )
 
   std::size_t found = replyMessage.find("{\"msg_type\":\"ack\",\"msg_val\":\"configure\",\"params\":{},\"timestamp\":");
   BOOST_CHECK_MESSAGE(found!=std::string::npos, replyMessage);
-
-  eigerfanThread.join();
 }
 
 BOOST_AUTO_TEST_CASE( EigerFanTestCheckGetStatus )
 {
   EigerFan eigerFan;
-  boost::thread eigerfanThread(startEigerFan, boost::ref(eigerFan));
+  std::jthread eigerfanThread(startEigerFan, std::ref(eigerFan));
 
   zmq::context_t context (1);
   zmq::socket_t socket (context, ZMQ_DEALER);
@@ -118,14 +116,13 @@ BOOST_AUTO_TEST_CASE( EigerFanTestCheckGetStatus )
   BOOST_CHECK_MESSAGE(found!=std::string::npos, replyMessage);
 
   shutdownEigerFan();
-  eigerfanThread.join();
 }
 
 BOOST_AUTO_TEST_CASE( EigerFanTestCheckConsumerConnect )
 {
   EigerFan eigerFan;
   eigerFan.SetNumberOfConsumers(1);
-  boost::thread eigerfanThread(startEigerFan, boost::ref(eigerFan));
+  std::jthread eigerfanThread(startEigerFan, std::ref(eigerFan));
 
   zmq::context_t context (1);
   zmq::socket_t socket (context, ZMQ_DEALER);
@@ -172,7 +169,7 @@ BOOST_AUTO_TEST_CASE( EigerFanTestCheck2ConsumersConnect )
 {
   EigerFan eigerFan;
   eigerFan.SetNumberOfConsumers(2);
-  boost::thread eigerfanThread(startEigerFan, boost::ref(eigerFan));
+  std::jthread eigerfanThread(startEigerFan, std::ref(eigerFan));
 
   zmq::context_t context (1);
   zmq::socket_t socket (context, ZMQ_DEALER);
@@ -230,14 +227,13 @@ BOOST_AUTO_TEST_CASE( EigerFanTestCheck2ConsumersConnect )
   BOOST_CHECK_MESSAGE(found!=std::string::npos, replyMessage3);
 
   shutdownEigerFan();
-  eigerfanThread.join();
 }
 
 BOOST_AUTO_TEST_CASE( EigerFanTestCheckFanSends )
 {
   EigerFan eigerFan;
   eigerFan.SetNumberOfConsumers(1);
-  boost::thread eigerfanThread(startEigerFan, boost::ref(eigerFan));
+  std::jthread eigerfanThread(startEigerFan, std::ref(eigerFan));
 
   zmq::context_t context (1);
   zmq::socket_t socket (context, ZMQ_DEALER);
@@ -389,7 +385,6 @@ BOOST_AUTO_TEST_CASE( EigerFanTestCheckFanSends )
   BOOST_CHECK_EQUAL(endMessageValue, consumerEndMessageValue);
 
   shutdownEigerFan();
-  eigerfanThread.join();
 }
 
 BOOST_AUTO_TEST_SUITE_END();

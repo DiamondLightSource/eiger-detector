@@ -62,12 +62,12 @@ namespace Eiger
     KILL_REQUESTED
   };
 
-  static const std::string STATE_WAITING_CONSUMERS = "WAITING_CONSUMERS";
-  static const std::string STATE_WAITING_STREAM = "WAITING_STREAM";
-  static const std::string STATE_DSTR_HEADER = "DSTR_HEADER";
-  static const std::string STATE_DSTR_IMAGE = "DSTR_IMAGE";
-  static const std::string STATE_DSTR_END = "DSTR_END";
-  static const std::string STATE_KILL_REQUESTED = "KILL_REQUESTED";
+  static constexpr std::string_view STATE_WAITING_CONSUMERS = "WAITING_CONSUMERS";
+  static constexpr std::string_view STATE_WAITING_STREAM = "WAITING_STREAM";
+  static constexpr std::string_view STATE_DSTR_HEADER = "DSTR_HEADER";
+  static constexpr std::string_view STATE_DSTR_IMAGE = "DSTR_IMAGE";
+  static constexpr std::string_view STATE_DSTR_END = "DSTR_END";
+  static constexpr std::string_view STATE_KILL_REQUESTED = "KILL_REQUESTED";
 
   static const std::string DEV_SHM_PATH = "/dev/shm/eiger";
 

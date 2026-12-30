@@ -67,11 +67,10 @@ private:
   zmq::socket_t controlSocket;
   zmq::socket_t forwardSocket;
   MultiPullBroker broker;
-  std::thread rx_thread_;
+  std::jthread rx_thread_;
+  Eiger::EigerFanState state;
   std::vector<EigerConsumer> consumers;
 
-  bool killRequested;
-  Eiger::EigerFanState state;
   int currentSeries;
   int currentConsumerIndexToSendTo;
   std::string configuredAcquisitionID;

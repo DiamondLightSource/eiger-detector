@@ -39,7 +39,7 @@ namespace FrameProcessor
 
   public:
     EigerProcessPlugin();
-    virtual ~EigerProcessPlugin();
+    ~EigerProcessPlugin() = default;
 
     /** Parent class methods */
 
@@ -125,7 +125,7 @@ namespace FrameProcessor
     /** ZeroMQ socket for data stream */
     zmq::socket_t zmq_socket_;
     /** Thread for handling data stream socket */
-    std::thread rx_thread_;
+    std::jthread rx_thread_;
 
     /** Frames dropped when failing to allocating memory */
     uint64_t dropped_frames_;

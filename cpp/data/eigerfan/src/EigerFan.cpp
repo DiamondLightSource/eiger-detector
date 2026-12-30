@@ -9,6 +9,7 @@
 #include <iomanip> // std::setw, std::setfill
 #include <iostream>
 #include <string>
+#include <format>
 #include <sstream>
 
 #include "boost/date_time/posix_time/posix_time.hpp"
@@ -40,7 +41,7 @@ using namespace Eiger;
  * \param[in] state State to get the string for
  * \return The specified state in string format
  */
-std::string GetStateString(EigerFanState state)
+static inline constexpr std::string_view GetStateString(EigerFanState state)
 {
   switch (state)
   {
@@ -60,21 +61,7 @@ std::string GetStateString(EigerFanState state)
   return "UNKNOWN STATE";
 }
 
-static std::string BROKER_INPROC_ENDPOINT = "inproc://broker";
-
-/**
- * Create a string of value padded with zeroes.
- *
- * \param[in] value Value to pad
- * \return The padded string
- *
- */
-std::string PadInt(int value)
-{
-  std::ostringstream ss;
-  ss << std::setw(6) << std::setfill('0') << value;
-  return ss.str();
-}
+static constexpr std::string_view BROKER_INPROC_ENDPOINT = "inproc://broker";
 
 /**
  * Default constructor for the EigerFan class
@@ -87,7 +74,6 @@ EigerFan::EigerFan()
 {
   this->log = log4cxx::Logger::getLogger("ED.EigerFan");
   LOG4CXX_INFO(log, "Creating EigerFan object from default options");
-  killRequested = false;
   state = WAITING_CONSUMERS;
   currentSeries = 0;
   currentConsumerIndexToSendTo = 0;
@@ -114,7 +100,6 @@ EigerFan::EigerFan(EigerFanConfig config_)
   this->log = log4cxx::Logger::getLogger("ED.EigerFan");
   config = config_;
   LOG4CXX_INFO(log, "Creating EigerFan object from config options");
-  killRequested = false;
   state = WAITING_CONSUMERS;
   currentSeries = 0;
   currentConsumerIndexToSendTo = 0;
@@ -147,16 +132,16 @@ void EigerFan::run()
   num_frames_consumed.reserve(config.num_consumers);
 
   // Setup Fan Send Sockets
+  std::array<char, 36> buf{};
   for (int i = 0; i < config.num_consumers; i++) {
-    std::ostringstream fanAddress;
     int port = config.fan_channel_port_start + i;
-    fanAddress << "tcp://*:" << port;
+    auto [out, _] = std::format_to_n(buf.data(), buf.size() - 1, "tcp://*:{}", port);
 
-    LOG4CXX_INFO(log, std::string("Binding fan send address to ").append(fanAddress.str()));
+    LOG4CXX_INFO(log, std::string("Binding fan send address to ").append(buf.data()));
 
     zmq::socket_t sendSocket{ctx_, ZMQ_PUSH};
     sendSocket.setsockopt(ZMQ_SNDHWM, &SEND_HWM, sizeof(SEND_HWM));
-    sendSocket.bind(fanAddress.str().c_str());
+    sendSocket.bind(buf.data());
     sendSocket.setsockopt(ZMQ_LINGER, &LINGER_TIMEOUT, sizeof(LINGER_TIMEOUT));
     consumers.push_back(EigerConsumer{false, std::move(sendSocket)});
     num_frames_consumed.push_back(0);
@@ -165,22 +150,21 @@ void EigerFan::run()
   std::vector<zmq::socket_t> monitorSockets;
   monitorSockets.reserve(config.num_consumers);
   for (int i = 0; i < config.num_consumers; i++) {
-    std::ostringstream monitorAddress;
     int port = config.fan_channel_port_start + i;
-    monitorAddress << "inproc://monitor-sender" << port;
+    auto [out, _] = std::format_to_n(buf.data(), buf.size() - 1, "inproc://monitor-sender{}", port);
 
     // Setup monitor for Fan Send Socket to listen to accepted and disconnected events
 
     zmq::socket_t *socketToMonitor = &consumers[i].sendSocket;
 
-    int rc = zmq_socket_monitor(consumers[i].sendSocket, monitorAddress.str().c_str(), ZMQ_EVENT_ACCEPTED | ZMQ_EVENT_DISCONNECTED);
+    int rc = zmq_socket_monitor(consumers[i].sendSocket, buf.data(), ZMQ_EVENT_ACCEPTED | ZMQ_EVENT_DISCONNECTED);
     if (rc < 0)
     {
       LOG4CXX_ERROR(log, "Error setting up monitor. 0MQ Error number: " << zmq_errno());
       return;
     }
     zmq::socket_t monitorSocket{ctx_, ZMQ_PAIR};
-    monitorSocket.connect(monitorAddress.str().c_str());
+    monitorSocket.connect(buf.data());
     monitorSocket.setsockopt(ZMQ_LINGER, &LINGER_TIMEOUT, sizeof(LINGER_TIMEOUT));
     monitorSockets.push_back(std::move(monitorSocket));
   }
@@ -194,16 +178,15 @@ void EigerFan::run()
   forwardSocket.setsockopt(ZMQ_LINGER, &LINGER_TIMEOUT, sizeof(LINGER_TIMEOUT));
 
   // Setup Forwarding Socket monitor
-  std::ostringstream forwardMonitorAddress;
-  forwardMonitorAddress << "inproc://forward-monitor-sender";
+  std::string_view forwardMonitorAddress = "inproc://forward-monitor-sender";
 
-  int rc = zmq_socket_monitor(forwardSocket, forwardMonitorAddress.str().c_str(), ZMQ_EVENT_ACCEPTED | ZMQ_EVENT_DISCONNECTED);
+  int rc = zmq_socket_monitor(forwardSocket, forwardMonitorAddress.data(), ZMQ_EVENT_ACCEPTED | ZMQ_EVENT_DISCONNECTED);
   if (rc < 0) {
     LOG4CXX_ERROR(log, "Error setting up forwarding monitor. 0MQ Error number: " << zmq_errno());
     return;
   }
   zmq::socket_t forwardMonitorSocket(ctx_, ZMQ_PAIR);
-  forwardMonitorSocket.connect(forwardMonitorAddress.str().c_str());
+  forwardMonitorSocket.connect(forwardMonitorAddress.data());
   forwardMonitorSocket.setsockopt(ZMQ_LINGER, &LINGER_TIMEOUT, sizeof(LINGER_TIMEOUT));
 
   // Wait for configured number of consumers to connect
@@ -219,8 +202,8 @@ void EigerFan::run()
   }
 
   preRunPollItems.push_back(zmq::pollitem_t{.socket = forwardMonitorSocket, .fd = 0, .events = ZMQ_POLLIN, .revents = 0});
-
-  while (ExpectedConsumersConnected() != true && killRequested != true) {
+  auto stoken = this->rx_thread_.get_stop_token();
+  while (ExpectedConsumersConnected() != true & !stoken.stop_requested()) {
     zmq::message_t pollMessage;
     zmq::poll(&preRunPollItems[0], config.num_consumers + 1 + 1, -1);
 
@@ -248,7 +231,7 @@ void EigerFan::run()
     }
   }
 
-  if (killRequested) {
+  if (stoken.stop_requested()) {
     LOG4CXX_INFO(log, "Kill was requested before all consumers had joined");
     for (int i = 0; i < config.num_consumers; i++) {
       monitorSockets[i].close();
@@ -280,16 +263,14 @@ void EigerFan::run()
 
   // Spawn rx thread
   LOG4CXX_INFO(log, "Spawning rx thread");
-  this->rx_thread_ = std::thread(
-      [this, &streamConnectionAddress]() {this->HandleRxSocket(streamConnectionAddress, config.num_zmq_context_threads);});
-
+  this->rx_thread_ = std::jthread(&EigerFan::HandleRxSocket, this, std::ref(streamConnectionAddress), config.num_zmq_context_threads);
   while (state != WAITING_STREAM) {
     sleep(1);
   }
 
   //  Process tasks forever or until kill is requested
   LOG4CXX_INFO(log, "Processing control tasks");
-  while (killRequested != true) {
+  while (!stoken.stop_requested()) {
     zmq::message_t message;
     zmq::poll(&runPollItems[0], config.num_consumers + 1 + 1, -1); // Monitor per consumer + control + forward
 
@@ -299,7 +280,7 @@ void EigerFan::run()
       controlSocket.recv(&idMessage);
       controlSocket.recv(&message);
       HandleControlMessage(message, idMessage);
-      if (killRequested) {
+      if (stoken.stop_requested()) {
         break;
       }
     }
@@ -337,7 +318,7 @@ void EigerFan::HandleRxSocket(std::string &endpoint, int num_zmq_context_threads
   zmq::context_t inproc_context(num_zmq_context_threads);
   zmq::socket_t rx_socket(inproc_context, ZMQ_PULL);
   rx_socket.setsockopt(ZMQ_RCVHWM, &RECEIVE_HWM, sizeof(RECEIVE_HWM));
-  rx_socket.bind(BROKER_INPROC_ENDPOINT.c_str());
+  rx_socket.bind(BROKER_INPROC_ENDPOINT.data());
   rx_socket.setsockopt(ZMQ_LINGER, &LINGER_TIMEOUT, sizeof(LINGER_TIMEOUT));
   this->broker.connect(endpoint, &inproc_context);
 
@@ -346,7 +327,8 @@ void EigerFan::HandleRxSocket(std::string &endpoint, int num_zmq_context_threads
 
   zmq::message_t message;
   zmq::pollitem_t pollItems[] = {{rx_socket, 0, ZMQ_POLLIN, 0}};
-  while (!killRequested)
+  auto stoken = rx_thread_.get_stop_token();
+  while (!stoken.stop_requested())
   {
     // Stream socket events
     zmq::poll(&pollItems[0], 1, -1);
@@ -369,7 +351,7 @@ void EigerFan::HandleRxSocket(std::string &endpoint, int num_zmq_context_threads
 void EigerFan::Stop()
 {
   LOG4CXX_INFO(log, "Stop requested");
-  killRequested = true;
+  rx_thread_.request_stop();
   state = KILL_REQUESTED;
 }
 
@@ -522,9 +504,7 @@ void EigerFan::HandleMonitorMessage(zmq::message_t &message, zmq::socket_t& sock
 
   if (event == ZMQ_EVENT_ACCEPTED)
   {
-    std::ostringstream logMessage;
-    logMessage << "Consumer connected (rank: " << rank << ")";
-    LOG4CXX_INFO(log, logMessage.str());
+    LOG4CXX_INFO(log, "Consumer connected (rank: " << rank << ")");
     consumers[rank].connected++;
     if (consumers[rank].connected > 1)
     {
@@ -537,9 +517,7 @@ void EigerFan::HandleMonitorMessage(zmq::message_t &message, zmq::socket_t& sock
   }
   else if (event == ZMQ_EVENT_DISCONNECTED)
   {
-    std::ostringstream logMessage;
-    logMessage << "Consumer disconnected (rank: " << rank << ")";
-    LOG4CXX_WARN(log, logMessage.str());
+    LOG4CXX_WARN(log, "Consumer disconnected (rank: " << rank << ")");
     consumers[rank].connected--;
     if (consumers[rank].connected < 0)
     {
@@ -656,7 +634,7 @@ void EigerFan::HandleControlMessage(zmq::message_t &message, zmq::message_t &idM
 
       // Add State
       rapidjson::Value keyState("state", document.GetAllocator());
-      rapidjson::Value valueState(GetStateString(state), document.GetAllocator());
+      rapidjson::Value valueState(GetStateString(state).data(), document.GetAllocator());
       document.AddMember(keyState, valueState, document.GetAllocator());
 
       // Add Number of connected

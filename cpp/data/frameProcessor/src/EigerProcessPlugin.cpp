@@ -37,14 +37,6 @@ namespace FrameProcessor
     LOG4CXX_TRACE(Logger::getLogger("FP.EigerProcessPlugin"), "EigerProcessPlugin constructor.");
   }
 
-  /**
-   * Destructor
-   */
-  EigerProcessPlugin::~EigerProcessPlugin()
-  {
-    rx_thread_.join();
-  }
-
   /** Handle configuration requests
    *
    * @param config - Configuration message
@@ -82,7 +74,7 @@ namespace FrameProcessor
         return;
       }
 
-      rx_thread_ = std::thread([this]()
+      rx_thread_ = std::jthread([this]()
                                { this->handle_rx_socket(); });
     }
   }
