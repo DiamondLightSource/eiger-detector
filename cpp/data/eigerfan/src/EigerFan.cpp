@@ -154,9 +154,6 @@ void EigerFan::run()
     auto [out, _] = std::format_to_n(buf.data(), buf.size() - 1, "inproc://monitor-sender{}", port);
 
     // Setup monitor for Fan Send Socket to listen to accepted and disconnected events
-
-    zmq::socket_t *socketToMonitor = &consumers[i].sendSocket;
-
     int rc = zmq_socket_monitor(consumers[i].sendSocket, buf.data(), ZMQ_EVENT_ACCEPTED | ZMQ_EVENT_DISCONNECTED);
     if (rc < 0)
     {
