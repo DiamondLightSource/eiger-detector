@@ -12,15 +12,15 @@
 
 namespace EigerFanDefaults
 {
-  const int DEFAULT_NUM_THREADS = 2;
-  const int DEFAULT_NUM_CONSUMERS = 1;
-  const std::string DEFAULT_CONTROL_PORT_NUMBER = "5559";
-  const std::string DEFAULT_STREAM_ADDRESS = "localhost";
-  const std::string DEFAULT_EIGER_PORT_NUMBER = Eiger::STREAM_PORT_NUMBER;
-  const int DEFAULT_FAN_PORT_NUMBER_START = 31601;
-  const int DEFAULT_NUM_CONTEXT_THREADS = 1;
-  const int DEFAULT_BLOCK_SIZE = 1;
-  const std::string DEFAULT_FORWARD_PORT_NUMBER = "9009";
+  constexpr int DEFAULT_NUM_THREADS = 2;
+  constexpr int DEFAULT_NUM_CONSUMERS = 1;
+  constexpr std::string_view DEFAULT_CONTROL_PORT_NUMBER = "5559";
+  constexpr std::string_view DEFAULT_STREAM_ADDRESS = "localhost";
+  constexpr std::string_view DEFAULT_EIGER_PORT_NUMBER = Eiger::STREAM_PORT_NUMBER;
+  constexpr int DEFAULT_FAN_PORT_NUMBER_START = 31601;
+  constexpr int DEFAULT_NUM_CONTEXT_THREADS = 1;
+  constexpr int DEFAULT_BLOCK_SIZE = 1;
+  constexpr std::string_view DEFAULT_FORWARD_PORT_NUMBER = "9009";
 }
 
 class EigerFanConfig

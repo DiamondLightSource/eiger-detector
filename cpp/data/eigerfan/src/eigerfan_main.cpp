@@ -101,7 +101,7 @@ int main(int argc, char *argv[])
   int rc = parse_arguments(argc, argv, cfg);
 
   if (rc == 0) {
-    EigerFan eiger_fan(cfg);
+    EigerFan eiger_fan(std::move(cfg));
 
     eiger_fan.run();
   }
@@ -152,13 +152,13 @@ int parse_arguments(int argc, char** argv, EigerFanConfig &cfg)
           "Set the number of threads to create to pull detector data")
       ("consumers,n", po::value<unsigned int>()->default_value(EigerFanDefaults::DEFAULT_NUM_CONSUMERS),
           "Set the number of expected consumers")
-      ("eigerport,e", po::value<std::string>()->default_value(EigerFanDefaults::DEFAULT_EIGER_PORT_NUMBER),
+      ("eigerport,e", po::value<std::string>()->default_value(EigerFanDefaults::DEFAULT_EIGER_PORT_NUMBER.data()),
           "Set the port number to connect to the Eiger on")
       ("fanport,f", po::value<unsigned int>()->default_value(EigerFanDefaults::DEFAULT_FAN_PORT_NUMBER_START),
           "Set the lowest port to accept consumer connections on. Further connections are made on subsequent sequential ports")
-      ("ctrlport,p", po::value<std::string>()->default_value(EigerFanDefaults::DEFAULT_CONTROL_PORT_NUMBER),
+      ("ctrlport,p", po::value<std::string>()->default_value(EigerFanDefaults::DEFAULT_CONTROL_PORT_NUMBER.data()),
           "Set the port to accept control messages on")
-      ("addr,s", po::value<std::string>()->default_value(EigerFanDefaults::DEFAULT_STREAM_ADDRESS),
+      ("addr,s", po::value<std::string>()->default_value(EigerFanDefaults::DEFAULT_STREAM_ADDRESS.data()),
           "Set the address of the stream to connect to")
       ("context-threads,z", po::value<unsigned int>()->default_value(EigerFanDefaults::DEFAULT_NUM_CONTEXT_THREADS),
           "Set the number of zmq context threads to connect to the Eiger with")

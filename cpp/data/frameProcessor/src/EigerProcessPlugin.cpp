@@ -273,18 +273,6 @@ namespace FrameProcessor
     LOG4CXX_ERROR(Logger::getLogger("FP.EigerProcessPlugin"), "EigerProcessPlugin::process_frame should not be called");
   }
 
-  /**
-   * Get the compressed size from a stream2_image_data
-   *
-   * @param[in] image_data The stream2_image_data to extract compression from
-   *
-   * @return The compressed size in bytes
-   */
-  uint32_t EigerProcessPlugin::get_stream2_compressed_size(const struct stream2_image_data *image_data)
-  {
-    return image_data->data.array.data.len;
-  }
-
   /** Provide configuration readback
    *
    * @param reply[out] - Response IpcMessage to update with current configuration

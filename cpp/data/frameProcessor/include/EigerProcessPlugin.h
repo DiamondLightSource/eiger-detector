@@ -93,28 +93,37 @@ namespace FrameProcessor
      * @param[out] [CompressionType, const char*] a pair of the compression enum type along with a
      *                                            pointer to the given string or "unknown" string.
      */
-    constexpr static inline std::pair<CompressionType, std::string_view> get_stream2_compression(const struct stream2_image_data *image_data)
+    constexpr static inline decltype(auto) get_stream2_compression(const struct stream2_image_data *image_data)
     {
       constexpr std::string_view bslz4{"bslz4", 5};
       constexpr std::string_view lz4{"lz4", 3};
       constexpr std::string_view unknown{"unknown", 7};
 
-      if (strcmp(image_data->data.array.data.compression.algorithm, bslz4.data()) == 0)
+      if (bslz4.compare(image_data->data.array.data.compression.algorithm) == 0)
       {
-        return {CompressionType::bslz4, bslz4};
+        return std::pair{CompressionType::bslz4, bslz4};
       }
-      else if (strcmp(image_data->data.array.data.compression.algorithm, lz4.data()) == 0)
+      else if (lz4.compare(image_data->data.array.data.compression.algorithm) == 0)
       {
-        return {CompressionType::lz4, lz4};
+        return std::pair{CompressionType::lz4, lz4};
       }
-      
-      return {CompressionType::no_compression, unknown};
+      return std::pair{CompressionType::no_compression, unknown};
     }
-    /** Parse the total size of the data in a stream2 image */
-    uint32_t get_stream2_compressed_size(const struct stream2_image_data *image_data);
+    
+    /**
+   * Get the compressed size from a stream2_image_data
+   *
+   * @param[in] image_data The stream2_image_data to extract compression from
+   *
+   * @return The compressed size in bytes
+   */
+    constexpr static inline uint32_t get_stream2_compressed_size(const struct stream2_image_data *image_data)
+    {
+      return image_data->data.array.data.len;
+    }
 
     /** Current series id from header to verify image and end messages */
-    uint64_t current_series_id_;
+    
     std::string plugin_chain_index_;
     std::string rawfilewriter_index_;
     /** Data stream endpoint to connect to */
@@ -125,7 +134,7 @@ namespace FrameProcessor
     zmq::socket_t zmq_socket_;
     /** Thread for handling data stream socket */
     std::jthread rx_thread_;
-
+    uint64_t current_series_id_;
     /** Frames dropped when failing to allocating memory */
     uint64_t dropped_frames_;
 

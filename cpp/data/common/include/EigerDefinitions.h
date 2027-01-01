@@ -15,13 +15,13 @@ namespace Eiger
 {
 
   // Eiger constants
-  const std::string STREAM_PORT_NUMBER = "31001";
+  constexpr static std::string_view STREAM_PORT_NUMBER = "31001";
 
-  const std::string SERIES_KEY = "series_number";
+  constexpr static std::string_view SERIES_KEY = "series_number";
 
-  const std::string ACQUISITION_ID_KEY = "acqID";
+  constexpr static std::string_view ACQUISITION_ID_KEY = "acqID";
 
-  const std::string END_STREAM_MESSAGE = "{\"htype\": \"dseries_end-1.0\", \"series\": 1}";
+  constexpr static std::string_view END_STREAM_MESSAGE = "{\"htype\": \"dseries_end-1.0\", \"series\": 1}";
 
   // EigerFan related constants
   const int MORE_MESSAGES = 1;
@@ -30,27 +30,27 @@ namespace Eiger
   const int WORKER_HWM = 10000;   // High water mark for the worker threads
   const int LINGER_TIMEOUT = 100; // Socket linger timeout in milliseconds
 
-  const std::string CONTROL_CMD_KEY = "msg_val";
-  const std::string CONTROL_ID_KEY = "id";
-  const std::string CONTROL_PARAM_KEY = "params";
+  static constexpr std::string_view CONTROL_CMD_KEY = "msg_val";
+  static constexpr std::string_view CONTROL_ID_KEY = "id";
+  static constexpr std::string_view CONTROL_PARAM_KEY = "params";
 
-  const std::string CONTROL_STATUS = "status";
-  const std::string CONTROL_REQ_CONFIG = "request_configuration";
-  const std::string CONTROL_REQ_VERSION = "request_version";
-  const std::string CONTROL_REQ_COMMANDS = "request_commands";
-  const std::string CONTROL_CONFIGURE = "configure";
-  const std::string CONTROL_KILL = "kill";
-  const std::string CONTROL_CLOSE = "close";
-  const std::string CONTROL_OFFSET = "offset";
-  const std::string CONTROL_ACQ_ID = "acqid";
-  const std::string CONTROL_FWD_STREAM = "forward_stream";
-  const std::string CONTROL_DEV_SHM_CACHE = "dev_shm_cache";
-  const std::string CONTROL_BLOCK_SIZE = "block_size";
+  static constexpr std::string_view CONTROL_STATUS = "status";
+  static constexpr std::string_view CONTROL_REQ_CONFIG = "request_configuration";
+  static constexpr std::string_view CONTROL_REQ_VERSION = "request_version";
+  static constexpr std::string_view CONTROL_REQ_COMMANDS = "request_commands";
+  static constexpr std::string_view CONTROL_CONFIGURE = "configure";
+  static constexpr std::string_view CONTROL_KILL = "kill";
+  static constexpr std::string_view CONTROL_CLOSE = "close";
+  static constexpr std::string_view CONTROL_OFFSET = "offset";
+  static constexpr std::string_view CONTROL_ACQ_ID = "acqid";
+  static constexpr std::string_view CONTROL_FWD_STREAM = "forward_stream";
+  static constexpr std::string_view CONTROL_DEV_SHM_CACHE = "dev_shm_cache";
+  static constexpr std::string_view CONTROL_BLOCK_SIZE = "block_size";
 
-  const std::string CONTROL_RESPONSE_OK = "{\"msg_type\":\"ack\",\"msg_val\":\"configure\", \"params\": {}}";
-  const std::string CONTROL_RESPONSE_UNABLE = "{\"msg_type\":\"nack\",\"msg_val\":\"configure\", \"params\": {\"error\":\"Unable to process control command\"}}";
-  const std::string CONTROL_RESPONSE_NOPARAM = "{\"msg_type\":\"nack\",\"msg_val\":\"configure\", \"params\": {\"error\":\"No parameter\"}}";
-  const std::string CONTROL_RESPONSE_NOCFGPARAM = "{\"msg_type\":\"nack\",\"msg_val\":\"configure\", \"params\": {\"error\":\"No recognised configure parameter\"}}";
+  static constexpr std::string_view CONTROL_RESPONSE_OK = "{\"msg_type\":\"ack\",\"msg_val\":\"configure\", \"params\": {}}";
+  static constexpr std::string_view CONTROL_RESPONSE_UNABLE = "{\"msg_type\":\"nack\",\"msg_val\":\"configure\", \"params\": {\"error\":\"Unable to process control command\"}}";
+  static constexpr std::string_view CONTROL_RESPONSE_NOPARAM = "{\"msg_type\":\"nack\",\"msg_val\":\"configure\", \"params\": {\"error\":\"No parameter\"}}";
+  static constexpr std::string_view CONTROL_RESPONSE_NOCFGPARAM = "{\"msg_type\":\"nack\",\"msg_val\":\"configure\", \"params\": {\"error\":\"No recognised configure parameter\"}}";
 
   enum EigerFanState
   {

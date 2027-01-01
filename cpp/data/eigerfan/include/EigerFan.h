@@ -35,7 +35,7 @@ class EigerFan
 
 public:
   EigerFan();
-  EigerFan(EigerFanConfig config_);
+  EigerFan(EigerFanConfig&& config_);
   ~EigerFan() = default;
   void run();
   void HandleRxSocket(std::string &endpoint, int num_zmq_context_threads);

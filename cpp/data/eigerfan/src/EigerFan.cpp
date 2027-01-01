@@ -91,14 +91,15 @@ EigerFan::EigerFan()
  *
  * \param[in] config_ Config options
  */
-EigerFan::EigerFan(EigerFanConfig config_)
-    : ctx_(config_.num_zmq_context_threads),
+EigerFan::EigerFan(EigerFanConfig&& config_)
+    : config{std::move(config_)},
+      ctx_(config_.num_zmq_context_threads),
       controlSocket(ctx_, ZMQ_ROUTER),
       forwardSocket(ctx_, ZMQ_PUSH),
       broker(BROKER_INPROC_ENDPOINT, config_.num_threads)
 {
   this->log = log4cxx::Logger::getLogger("ED.EigerFan");
-  config = config_;
+  
   LOG4CXX_INFO(log, "Creating EigerFan object from config options");
   state = WAITING_CONSUMERS;
   currentSeries = 0;
@@ -614,13 +615,13 @@ void EigerFan::HandleControlMessage(zmq::message_t &message, zmq::message_t &idM
   std::string replyString(CONTROL_RESPONSE_UNABLE);
 
   ctrlDocument.Parse(jsonCommand.c_str());
-  if (ctrlDocument.HasParseError() || !ctrlDocument.HasMember(CONTROL_CMD_KEY.c_str()))
+  if (ctrlDocument.HasParseError() || !ctrlDocument.HasMember(CONTROL_CMD_KEY.data()))
   {
     LOG4CXX_ERROR(log, "Error parsing control message into json: " << jsonCommand);
   }
   else
   {
-    rapidjson::Value &cmdValue = ctrlDocument[CONTROL_CMD_KEY.c_str()];
+    rapidjson::Value &cmdValue = ctrlDocument[CONTROL_CMD_KEY.data()];
     std::string command(cmdValue.GetString());
 
     if (command.compare(CONTROL_STATUS) == 0)
@@ -715,28 +716,28 @@ void EigerFan::HandleControlMessage(zmq::message_t &message, zmq::message_t &idM
       document.AddMember(keyFanPort, valueFanPort, document.GetAllocator());
 
       // Add acquisition ID
-      rapidjson::Value keyAcqID(CONTROL_ACQ_ID, document.GetAllocator());
+      rapidjson::Value keyAcqID(CONTROL_ACQ_ID.data(), document.GetAllocator());
       rapidjson::Value valueAcqID(configuredAcquisitionID, document.GetAllocator());
       document.AddMember(keyAcqID, valueAcqID, document.GetAllocator());
 
       // Add block size
-      rapidjson::Value keyBlockSize(CONTROL_BLOCK_SIZE, document.GetAllocator());
+      rapidjson::Value keyBlockSize(CONTROL_BLOCK_SIZE.data(), document.GetAllocator());
       rapidjson::Value valueBlockSize(config.block_size);
       document.AddMember(keyBlockSize, valueBlockSize, document.GetAllocator());
 
       // Add configured offset value
-      rapidjson::Value keyOffset(CONTROL_OFFSET, document.GetAllocator());
+      rapidjson::Value keyOffset(CONTROL_OFFSET.data(), document.GetAllocator());
       rapidjson::Value valueOffset(configuredOffset);
       document.AddMember(keyOffset, valueOffset, document.GetAllocator());
 
       // Add forward stream value
-      rapidjson::Value keyForward(CONTROL_FWD_STREAM, document.GetAllocator());
+      rapidjson::Value keyForward(CONTROL_FWD_STREAM.data(), document.GetAllocator());
       rapidjson::Value valueForward;
       valueForward.SetBool(forwardStream);
       document.AddMember(keyForward, valueForward, document.GetAllocator());
 
       // Add /dev/shm cache state
-      rapidjson::Value keyDevShmCache(CONTROL_DEV_SHM_CACHE, document.GetAllocator());
+      rapidjson::Value keyDevShmCache(CONTROL_DEV_SHM_CACHE.data(), document.GetAllocator());
       rapidjson::Value valueDevShmCache;
       valueDevShmCache.SetBool(devShmCache);
       document.AddMember(keyDevShmCache, valueDevShmCache, document.GetAllocator());
@@ -804,16 +805,16 @@ void EigerFan::HandleControlMessage(zmq::message_t &message, zmq::message_t &idM
     {
       LOG4CXX_DEBUG(log, std::string("Handling Control Configure Message: ").append(jsonCommand));
 
-      if (ctrlDocument.HasMember(CONTROL_PARAM_KEY.c_str()))
+      if (ctrlDocument.HasMember(CONTROL_PARAM_KEY.data()))
       {
-        rapidjson::Value &paramsValue = ctrlDocument[CONTROL_PARAM_KEY.c_str()];
+        rapidjson::Value &paramsValue = ctrlDocument[CONTROL_PARAM_KEY.data()];
         replyString.assign(CONTROL_RESPONSE_NOCFGPARAM);
-        if (paramsValue.HasMember(CONTROL_KILL.c_str()))
+        if (paramsValue.HasMember(CONTROL_KILL.data()))
         {
           Stop();
-          replyString.assign(CONTROL_RESPONSE_OK.c_str());
+          replyString.assign(CONTROL_RESPONSE_OK.data());
         }
-        else if (paramsValue.HasMember(CONTROL_CLOSE.c_str()))
+        else if (paramsValue.HasMember(CONTROL_CLOSE.data()))
         {
           // Close gracefully - if currently acquiring data, send end of stream message and terminate
           if (state == DSTR_HEADER || state == DSTR_IMAGE)
@@ -821,33 +822,33 @@ void EigerFan::HandleControlMessage(zmq::message_t &message, zmq::message_t &idM
             SendFabricatedEndMessage();
           }
           Stop();
-          replyString.assign(CONTROL_RESPONSE_OK.c_str());
+          replyString.assign(CONTROL_RESPONSE_OK.data());
         }
-        if (paramsValue.HasMember(CONTROL_OFFSET.c_str()))
+        if (paramsValue.HasMember(CONTROL_OFFSET.data()))
         {
           // Change the consumer to send to based on an offset value
-          configuredOffset = paramsValue[CONTROL_OFFSET.c_str()].GetInt();
+          configuredOffset = paramsValue[CONTROL_OFFSET.data()].GetInt();
           LOG4CXX_INFO(log, "Offset changed to " << configuredOffset);
-          replyString.assign(CONTROL_RESPONSE_OK.c_str());
+          replyString.assign(CONTROL_RESPONSE_OK.data());
         }
-        if (paramsValue.HasMember(CONTROL_ACQ_ID.c_str()))
+        if (paramsValue.HasMember(CONTROL_ACQ_ID.data()))
         {
           // Change the acquisition ID
-          configuredAcquisitionID = paramsValue[CONTROL_ACQ_ID.c_str()].GetString();
+          configuredAcquisitionID = paramsValue[CONTROL_ACQ_ID.data()].GetString();
           LOG4CXX_INFO(log, "Acquisition ID changed to " << configuredAcquisitionID);
-          replyString.assign(CONTROL_RESPONSE_OK.c_str());
+          replyString.assign(CONTROL_RESPONSE_OK.data());
         }
-        if (paramsValue.HasMember(CONTROL_FWD_STREAM.c_str()))
+        if (paramsValue.HasMember(CONTROL_FWD_STREAM.data()))
         {
           // Change whether to forward the stream or not
-          forwardStream = paramsValue[CONTROL_FWD_STREAM.c_str()].GetBool();
+          forwardStream = paramsValue[CONTROL_FWD_STREAM.data()].GetBool();
           LOG4CXX_INFO(log, "Forward stream changed to " << forwardStream);
-          replyString.assign(CONTROL_RESPONSE_OK.c_str());
+          replyString.assign(CONTROL_RESPONSE_OK.data());
         }
-        if (paramsValue.HasMember(CONTROL_DEV_SHM_CACHE.c_str()))
+        if (paramsValue.HasMember(CONTROL_DEV_SHM_CACHE.data()))
         {
           // Enable/disable /dev/shm cache
-          devShmCache = paramsValue[CONTROL_DEV_SHM_CACHE.c_str()].GetBool();
+          devShmCache = paramsValue[CONTROL_DEV_SHM_CACHE.data()].GetBool();
           if (devShmCache)
           {
             LOG4CXX_INFO(log, "Enabling shared memory cache");
@@ -857,20 +858,20 @@ void EigerFan::HandleControlMessage(zmq::message_t &message, zmq::message_t &idM
             LOG4CXX_INFO(log, "Disabling shared memory cache");
             boost::filesystem::remove_all(DEV_SHM_PATH);
           }
-          replyString.assign(CONTROL_RESPONSE_OK.c_str());
+          replyString.assign(CONTROL_RESPONSE_OK.data());
         }
-        if (paramsValue.HasMember(CONTROL_BLOCK_SIZE.c_str()))
+        if (paramsValue.HasMember(CONTROL_BLOCK_SIZE.data()))
         {
           // Change the block size
-          config.block_size = paramsValue[CONTROL_BLOCK_SIZE.c_str()].GetInt();
+          config.block_size = paramsValue[CONTROL_BLOCK_SIZE.data()].GetInt();
           LOG4CXX_INFO(log, "Block size changed to " << config.block_size);
-          replyString.assign(CONTROL_RESPONSE_OK.c_str());
+          replyString.assign(CONTROL_RESPONSE_OK.data());
         }
       }
       else
       {
         LOG4CXX_ERROR(log, "No parameter on configure command");
-        replyString.assign(CONTROL_RESPONSE_NOPARAM.c_str());
+        replyString.assign(CONTROL_RESPONSE_NOPARAM.data());
       }
     }
     else
@@ -887,7 +888,7 @@ void EigerFan::HandleControlMessage(zmq::message_t &message, zmq::message_t &idM
   rapidjson::Value valueTimestamp(ts, statusDocument.GetAllocator());
   statusDocument.AddMember(keyTimestamp, valueTimestamp, statusDocument.GetAllocator());
 
-  rapidjson::Value &idValue = ctrlDocument[CONTROL_ID_KEY.c_str()];
+  rapidjson::Value &idValue = ctrlDocument[CONTROL_ID_KEY.data()];
   unsigned int msg_id(idValue.GetInt());
   rapidjson::Value keyId("id", statusDocument.GetAllocator());
   rapidjson::Value valueId(msg_id);
@@ -1021,12 +1022,12 @@ void EigerFan::SendFabricatedEndMessage()
   LOG4CXX_INFO(log, "Sending Fabricated EndOfSeries Message");
 
   rapidjson::Document documentEoS;
-  documentEoS.Parse(END_STREAM_MESSAGE.c_str());
+  documentEoS.Parse(END_STREAM_MESSAGE.data());
 
-  rapidjson::Value &series = documentEoS[SERIES_KEY.c_str()];
+  rapidjson::Value &series = documentEoS[SERIES_KEY.data()];
   series.SetInt(currentSeries);
 
-  rapidjson::Value keyAcquisitionID(Eiger::ACQUISITION_ID_KEY.c_str(), documentEoS.GetAllocator());
+  rapidjson::Value keyAcquisitionID(Eiger::ACQUISITION_ID_KEY.data(), documentEoS.GetAllocator());
   rapidjson::Value valueAcquisitionID(currentAcquisitionID, documentEoS.GetAllocator());
   documentEoS.AddMember(keyAcquisitionID, valueAcquisitionID, documentEoS.GetAllocator());
 
