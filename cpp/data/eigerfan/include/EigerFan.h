@@ -8,6 +8,7 @@
 #define RAPIDJSON_HAS_STDSTRING 1
 
 #include <vector>
+#include <thread>
 
 #include <log4cxx/logger.h>
 #include "rapidjson/document.h"
@@ -16,7 +17,6 @@
 #include "zmq/zmq.hpp"
 
 #include <boost/shared_ptr.hpp>
-#include <boost/thread.hpp>
 
 #include "EigerFanConfig.h"
 #include "EigerDefinitions.h"
@@ -30,25 +30,25 @@ class EigerFan
   typedef struct
   {
     int connected;
-    boost::shared_ptr<zmq::socket_t> sendSocket;
+    zmq::socket_t sendSocket;
   } EigerConsumer;
 
 public:
   EigerFan();
-  EigerFan(EigerFanConfig config_);
-  virtual ~EigerFan();
+  EigerFan(EigerFanConfig&& config_);
+  ~EigerFan() = default;
   void run();
   void HandleRxSocket(std::string &endpoint, int num_zmq_context_threads);
   void Stop();
   void SetNumberOfConsumers(int number);
 
 protected:
-  void HandleStreamMessage(zmq::message_t &message, boost::shared_ptr<zmq::socket_t> socket);
+  void HandleStreamMessage(zmq::message_t &message, zmq::socket_t &socket);
   void HandleStartMessage(struct stream2_start_msg *message);
   void HandleImageMessage(struct stream2_image_msg *message);
   void HandleEndMessage(struct stream2_end_msg *message);
 
-  void HandleMonitorMessage(zmq::message_t &message, boost::shared_ptr<zmq::socket_t> socket, int rank);
+  void HandleMonitorMessage(zmq::message_t &message, zmq::socket_t &socket, int rank);
   void HandleForwardMonitorMessage(zmq::message_t &message, zmq::socket_t &socket);
   void HandleControlMessage(zmq::message_t &message, zmq::message_t &idMessage);
 
@@ -67,11 +67,10 @@ private:
   zmq::socket_t controlSocket;
   zmq::socket_t forwardSocket;
   MultiPullBroker broker;
-  boost::shared_ptr<boost::thread> rx_thread_;
+  std::jthread rx_thread_;
+  Eiger::EigerFanState state;
   std::vector<EigerConsumer> consumers;
 
-  bool killRequested;
-  Eiger::EigerFanState state;
   int currentSeries;
   int currentConsumerIndexToSendTo;
   std::string configuredAcquisitionID;

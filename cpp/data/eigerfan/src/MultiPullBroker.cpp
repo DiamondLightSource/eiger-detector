@@ -10,15 +10,14 @@
 using namespace Eiger;
 
 MultiPullBroker::MultiPullBroker(
-  std::string& sink_endpoint,
+  std::string_view sink_endpoint,
   int thread_count
 ) :
   sink_endpoint_(sink_endpoint),
-  thread_count_(thread_count),
-  messages_received_(0),
-  shutdown_requested_(false)
+  messages_received_(0)
 {
   logger_ = log4cxx::Logger::getLogger("EigerFan.MultiPullBroker");
+  this->worker_threads_.reserve(thread_count);
 }
 
 MultiPullBroker::~MultiPullBroker() {
@@ -35,12 +34,10 @@ void MultiPullBroker::connect(std::string& endpoint, void* inproc_context) {
   // Store inproc context for workers to create sockets in
   this->inproc_context_ = static_cast<zmq::context_t*>(inproc_context);
 
-  LOG4CXX_INFO(logger_, "Spawning " << this->thread_count_ << " worker threads");
-
-  for (int _i = 0; _i < this->thread_count_; _i++) {
-    worker_threads_.push_back(boost::shared_ptr<boost::thread>(
-      new boost::thread(boost::bind(&MultiPullBroker::worker_loop, this, endpoint))
-    ));
+  LOG4CXX_INFO(logger_, "Spawning " << worker_threads_.capacity() << " worker threads");
+  size_t capacity = worker_threads_.capacity();
+  for (int _i = 0; _i < capacity; _i++) {
+    worker_threads_.push_back(std::jthread(&MultiPullBroker::worker_loop, this, std::ref(endpoint)));
   }
 }
 
@@ -67,19 +64,20 @@ void MultiPullBroker::worker_loop(std::string& endpoint) {
   zmq::socket_t sink_socket(*this->inproc_context_, ZMQ_PUSH);
   sink_socket.setsockopt(ZMQ_SNDHWM, &WORKER_HWM, sizeof(WORKER_HWM));
   sink_socket.setsockopt(ZMQ_LINGER, &LINGER_TIMEOUT, sizeof(LINGER_TIMEOUT));
-  sink_socket.connect(this->sink_endpoint_.c_str());
+  sink_socket.connect(this->sink_endpoint_.data());
 
   // Initialise recv variables
-  int more;
-  size_t more_size = sizeof(more);
+  
 
   // Run loop until asked to shutdown
   zmq::pollitem_t poll_items[] = {{source_socket, 0, ZMQ_POLLIN, 0}};
-  while (!this->shutdown_requested_) {
+  auto stop_tk = worker_threads_[0].get_stop_token();
+  while (!stop_tk.stop_requested()) {
     zmq::message_t message;
 
     // Receive multi-part messages from source and forward to sink
-    more = 0;
+    int more;
+    size_t more_size = sizeof(more);
     while (true) {
       zmq::poll(&poll_items[0], 1, 1000);
       if (!poll_items[0].revents & ZMQ_POLLIN) {
@@ -125,12 +123,7 @@ uint64_t MultiPullBroker::messages_received()
  * Request to stop worker threads and shutdown
  */
 void MultiPullBroker::shutdown() {
-  if (this->shutdown_requested_) {
-    return;
-  }
-
-  this->shutdown_requested_ = true;
-  for (int i = 0; i < this->worker_threads_.size(); ++i) {
-    this->worker_threads_[i]->join();
+  for (auto& thr : this->worker_threads_) {
+    thr.request_stop();
   }
 }

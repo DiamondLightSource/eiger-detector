@@ -5,6 +5,7 @@
  *      Authors: Matt Taylor, Gary Yendell
  */
 #include <memory_resource>
+#include <format>
 
 #include "DebugLevelLogger.h"
 #include "Json.h"
@@ -21,9 +22,7 @@ namespace FrameProcessor
    */
   EigerProcessPlugin::EigerProcessPlugin() : zmq_context_(),
                                              zmq_socket_(zmq_context_, ZMQ_PULL),
-                                             dropped_frames_(0),
-                                             buffer_(nullptr, BODY_CH_SIZE),
-                                             writer_(buffer_)
+                                             dropped_frames_(0)
   {
     // Setup logging for the class
     // logger_->setLevel(Level::getAll());
@@ -35,14 +34,6 @@ namespace FrameProcessor
     add_config_param_metadata(EigerProcessPlugin::CONFIG_RAWFW_INDEX, PMDD::STRING_T, PMDA::READ_WRITE);
     add_status_param_metadata(EigerProcessPlugin::STATUS_DROPPED_FRAMES, PMDD::UINT_T, PMDA::READ_ONLY, 0);
     LOG4CXX_TRACE(Logger::getLogger("FP.EigerProcessPlugin"), "EigerProcessPlugin constructor.");
-  }
-
-  /**
-   * Destructor
-   */
-  EigerProcessPlugin::~EigerProcessPlugin()
-  {
-    rx_thread_.join();
   }
 
   /** Handle configuration requests
@@ -82,7 +73,7 @@ namespace FrameProcessor
         return;
       }
 
-      rx_thread_ = std::thread([this]()
+      rx_thread_ = std::jthread([this]()
                                { this->handle_rx_socket(); });
     }
   }
@@ -147,9 +138,9 @@ namespace FrameProcessor
   {
     LOG4CXX_INFO(Logger::getLogger("FP.EigerProcessPlugin"), "Handling start message");
     this->current_series_id_ = message->series_id;
-    char to_str[42] = {'\0'};
-    snprintf(to_str, sizeof(to_str), "{\"series_id\": %lu}", message->series_id);
-    publish_meta(get_name(), "eiger-start", zmq_message.data(), zmq_message.size(), to_str);
+    std::array<char, 42> buf{};
+    auto [out, _] = std::format_to_n(buf.data(), buf.size() - 1, "{{\"series_id\": {}}}", message->series_id);
+    publish_meta(get_name(), "eiger-start", zmq_message.data(), zmq_message.size(), buf.data());
   }
 
   /**
@@ -162,22 +153,22 @@ namespace FrameProcessor
   {
     LOG4CXX_TRACE(Logger::getLogger("FP.EigerProcessPlugin"), "Processing series "
                                                                   << message->series_id << " image " << message->image_id);
-    char to_str[128] = {'\0'};
+    std::array<char, 128> buf{};
     if (message->series_id != this->current_series_id_)
     {
-      snprintf(to_str, sizeof(to_str), "Series number mimatch %lu - expecting %lu - ignoring",
-               message->series_id, this->current_series_id_);
-      this->set_error(to_str);
+      std::format_to_n(buf.data(), buf.size() - 1, "Series number mimatch {} - expecting {} - ignoring", message->series_id,
+                        this->current_series_id_);
+      this->set_error(buf.data());
       return;
     }
 
     // Parse out fields constant for all image channels from first channel
     const stream2_image_data *image_data = &message->data.ptr[0];
-    snprintf(to_str, sizeof(to_str), "%lu", static_cast<unsigned long>(message->image_id >> 10)); // acquisition ID
+    std::format_to_n(buf.data(), buf.size() - 1, "{}", static_cast<unsigned long>(message->image_id >> 10)); // acquisition ID
     DataType data_type = get_stream2_data_type(image_data);
     auto [compression_type, compression_str] = get_stream2_compression(image_data);
     // Create a Frame and send it to the RawFileWriterPlugin
-    FrameMetaData frame_meta_data{static_cast<long long>(message->image_id), "", data_type, to_str, {image_data->data.dim[0], image_data->data.dim[1]}, compression_type};
+    FrameMetaData frame_meta_data{static_cast<long long>(message->image_id), "", data_type, buf.data(), {image_data->data.dim[0], image_data->data.dim[1]}, compression_type};
     // Just use the first channel size for parameter dataset
     frame_meta_data.set_parameter("compressed_size", image_data->data.array.data.len);
     boost::shared_ptr<DataBlockFrame> frame;
@@ -200,31 +191,23 @@ namespace FrameProcessor
       LOG4CXX_ERROR(Logger::getLogger("FP.EigerProcessPlugin"), "Failed to create DataBlockFrame: " << e.what());
       return;
     }
-    buffer_.Clear();
-    writer_.Reset(buffer_);
-    writer_.StartObject();
-    writer_.Key("series_id");
-    writer_.Uint64(message->series_id);
-    writer_.Key("image_id");
-    writer_.Uint64(message->image_id);
-    // First element of *_time is the actual time, second element is the time base frequency
-    writer_.Key("start_time");
-    writer_.Uint64(message->start_time[0]);
-    writer_.Key("stop_time");
-    writer_.Uint64(message->stop_time[0]);
-    writer_.Key("real_time");
-    writer_.Uint64(message->real_time[0]);
-    writer_.Key("type");
-    writer_.String(get_type_from_enum(data_type).c_str());
-    writer_.Key("shape");
-    writer_.StartArray();
-    writer_.Uint64(image_data->data.dim[0]);
-    writer_.Uint64(image_data->data.dim[1]);
-    writer_.EndArray();
-    writer_.Key("compression");
-    writer_.String(compression_str.data());
-    writer_.Key("size");
-    writer_.StartArray();
+    std::array<char, 2048> json_buffer{};
+    char* ptr = json_buffer.data();
+    char* const end = json_buffer.data() + json_buffer.size() - 1; // Reserve 1 byte for '\0'
+    ptr = std::format_to_n(
+      ptr,
+      end - ptr,
+      R"({{"series_id":{},"image_id":{},"start_time":{},"stop_time":{},"real_time":{},"type":"{}","shape":[{},{}],"compression":"{}","size":[)",
+      message->series_id,
+      message->image_id,
+      message->start_time[0],
+      message->stop_time[0],
+      message->real_time[0],
+      get_type_from_enum(data_type),
+      image_data->data.dim[0],
+      image_data->data.dim[1],
+      compression_str
+    ).out;
     struct MessagePmrControlBlock
     {
       std::vector<std::byte> raw_buffer;
@@ -243,29 +226,30 @@ namespace FrameProcessor
     // WrappedFrame shared_ptr's
     auto pmr_ctrl_blk = boost::make_shared<MessagePmrControlBlock>(block_size, message->data.len);
     // Handle each channel by wrapping the original Frame
-    to_str[0] = 'd';
-    to_str[1] = 'a';
-    to_str[2] = 't';
-    to_str[3] = 'a';
     size_t id = 2;
     for (size_t data_idx = 0; data_idx < message->data.len; ++data_idx)
     {
       image_data = &message->data.ptr[data_idx];
-      frame_meta_data.set_dataset_name(to_str);
-      writer_.Uint(image_data->data.array.data.len);
+      frame_meta_data.set_dataset_name(buf.data());
+      const char* sep = (data_idx == 0) ? "" : ",";
+      ptr = std::format_to_n(ptr, end - ptr, "{}{}", sep, image_data->data.array.data.len).out;
       auto &wf = pmr_ctrl_blk->frames.emplace_back(frame, frame_meta_data,
                                         image_data->data.array.data.ptr - reinterpret_cast<uint8_t*>(const_cast<void *>(zmq_message.data())));
       // shared_ptr aliasing constructor - no new memory allocation from the global heap is made.
       this->push(plugin_chain_index_, boost::shared_ptr<WrappedFrame>(pmr_ctrl_blk, &wf));
       // Update name and size for this image channel
       // Dataset names are `data`, `data2`, `data3`, ...
-      snprintf(&to_str[4], 21, "%lu", id);
+      std::format_to_n(buf.data(), buf.size() - 1, "data{}", id);
       ++id;
     }
-    writer_.EndArray();
-    writer_.EndObject();
-    snprintf(to_str, sizeof(to_str), "{\"series_id\":%lu}", message->series_id); // header
-    publish_meta(get_name(), "eiger-image", buffer_.GetString(), to_str);
+    
+    if (ptr < end)
+    {
+      ptr = std::format_to_n(ptr, end - ptr, "]}}").out;
+    }
+    *ptr = '\0';
+    auto [out, _] = std::format_to_n(buf.data(), buf.size() - 1, "{{\"series_id\": {}}}", message->series_id);  // header
+    publish_meta(get_name(), "eiger-image", json_buffer.data(), buf.data());
     LOG4CXX_TRACE(Logger::getLogger("FP.EigerProcessPlugin"), "Finished handling image message");
   }
 
@@ -279,26 +263,14 @@ namespace FrameProcessor
   {
     // this->notify_end_of_acquisition();  // Need to delay this or we could miss the last few frames
     LOG4CXX_INFO(Logger::getLogger("FP.EigerProcessPlugin"), "Handling end message");
-    char to_str[42] = {'\0'};
-    snprintf(to_str, sizeof(to_str), "{\"series_id\": %lu}", message->series_id);
-    publish_meta(get_name(), "eiger-end", zmq_message.data(), zmq_message.size(), to_str);
+    std::array<char, 42> buf{};
+    auto [out, _] = std::format_to_n(buf.data(), buf.size() - 1, "{{\"series_id\": {}}}", message->series_id);
+    publish_meta(get_name(), "eiger-end", zmq_message.data(), zmq_message.size(), buf.data());
   }
 
   void EigerProcessPlugin::process_frame(boost::shared_ptr<Frame> frame)
   {
     LOG4CXX_ERROR(Logger::getLogger("FP.EigerProcessPlugin"), "EigerProcessPlugin::process_frame should not be called");
-  }
-
-  /**
-   * Get the compressed size from a stream2_image_data
-   *
-   * @param[in] image_data The stream2_image_data to extract compression from
-   *
-   * @return The compressed size in bytes
-   */
-  uint32_t EigerProcessPlugin::get_stream2_compressed_size(const struct stream2_image_data *image_data)
-  {
-    return image_data->data.array.data.len;
   }
 
   /** Provide configuration readback
